@@ -16,27 +16,8 @@ for (const dir of [config.uploadsDir, config.outputsDir, config.tempDir]) {
 
 const app = express();
 
-const allowedOrigins = config.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
-
-// 局域网 IP 来源（如 http://172.20.10.3:5173）在开发中无需逐一配置即可访问
-function isLanOrigin(origin) {
-  try {
-    const { hostname } = new URL(origin);
-    return /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(hostname);
-  } catch (_) {
-    return false;
-  }
-}
-
-app.use(cors({
-  origin: (origin, cb) => {
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin) || isLanOrigin(origin)) {
-      return cb(null, true);
-    }
-    return cb(new Error('该来源不允许跨域访问'));
-  },
-  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-}));
+// 不做跨域限制：允许任意来源访问
+app.use(cors());
 
 app.use(express.json({ limit: '1mb' }));
 
@@ -46,6 +27,19 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api/video', videoRoutes);
 
+// 客户端在上传途中断开连接（取消、刷新、切网络、代理超时）不是服务端故障。
+// 此时响应已无法送达，静默处理即可，避免把无意义堆栈刷进错误日志。
+// multer 2.x 在 aborted/closed 时会自动清理已写入的部分文件。
+function isClientAbort(err) {
+  if (!err) return false;
+  return (
+    err.message === 'Request aborted' ||
+    err.message === 'Request closed' ||
+    err.code === 'ECONNRESET' ||
+    err.code === 'ECONNABORTED'
+  );
+}
+
 // 统一错误处理
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   if (err && err.code === 'LIMIT_FILE_SIZE') {
@@ -53,6 +47,9 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
       success: false,
       error: `文件大小超过 ${config.maxFileSizeMB}MB 限制`,
     });
+  }
+  if (isClientAbort(err) || res.headersSent) {
+    return;
   }
   console.error('[error]', err);
   return res.status(500).json({ success: false, error: err.message || '服务器内部错误' });

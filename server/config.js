@@ -11,7 +11,6 @@ function positiveNumber(value, fallback) {
 
 module.exports = {
   port: positiveNumber(process.env.PORT, 3001),
-  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
   maxFileSizeMB: positiveNumber(process.env.MAX_FILE_SIZE_MB, 100),
   maxDurationSec: positiveNumber(process.env.MAX_DURATION_SEC, 60),
   // 分辨率上限按长边/短边判断，横屏竖屏通用；兼容旧变量名 MAX_WIDTH / MAX_HEIGHT

@@ -17,8 +17,13 @@ function parseRate(rate) {
 async function probeVideo(filePath, ffmpegBin = 'ffprobe') {
   const { stdout } = await execFileAsync(
     ffmpegBin,
-    ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', filePath],
-    { maxBuffer: 10 * 1024 * 1024 },
+    [
+      '-v', 'error',
+      '-show_entries',
+      'stream=codec_type,width,height,avg_frame_rate,r_frame_rate,codec_name:format=duration',
+      '-of', 'json', filePath,
+    ],
+    { maxBuffer: 10 * 1024 * 1024, timeout: 30000 },
   );
   const data = JSON.parse(stdout);
   const streams = data.streams || [];
