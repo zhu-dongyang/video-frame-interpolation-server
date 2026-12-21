@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log
+.env
+server-data/uploads/*
+server-data/outputs/*
+server-data/temp/*
+!server-data/uploads/.gitkeep
+!server-data/outputs/.gitkeep
+!server-data/temp/.gitkeep
+.git
+.DS_Store
