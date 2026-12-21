@@ -76,7 +76,7 @@ async function processTask(task, video, targetFps) {
   });
 
   try {
-    await interpolationService.runInterpolation({
+    const result = await interpolationService.runInterpolation({
       pythonBin: config.pythonBin,
       scriptPath: config.pythonScript,
       ffmpegBin: config.ffmpegBin,
@@ -93,7 +93,12 @@ async function processTask(task, video, targetFps) {
       hasAudio: video.info.hasAudio,
       ffmpegBin: config.ffmpegBin,
     });
-    taskManager.updateTask(task.taskId, { status: 'completed', progress: 100, error: null });
+    taskManager.updateTask(task.taskId, {
+      status: 'completed',
+      progress: 100,
+      error: null,
+      backend: (result && result.backend) || task.backend || null,
+    });
   } catch (err) {
     taskManager.updateTask(task.taskId, { status: 'failed', error: err.message });
     fileCleanup.safeUnlink(silentPath);
@@ -127,6 +132,7 @@ function interpolate(req, res) {
     silentPath: null,
     outputPath: null,
     error: null,
+    backend: null,
     createdAt: Date.now(),
   };
   taskManager.createTask(task);
@@ -148,6 +154,7 @@ function progress(req, res) {
         processedFrames: report.processedFrames,
         totalFrames: report.totalFrames,
       };
+      if (report.backend) patch.backend = report.backend;
       if (report.status === 'processing') patch.status = 'processing';
       if (report.status === 'failed') {
         patch.status = 'failed';
@@ -165,6 +172,7 @@ function progress(req, res) {
     progress: current.progress,
     processedFrames: current.processedFrames,
     totalFrames: current.totalFrames,
+    ...(current.backend ? { backend: current.backend } : {}),
     ...(current.error ? { error: current.error } : {}),
   });
 }

@@ -69,4 +69,6 @@ fileCleanup.startSweeper(managedDirs, config.fileTtlMs, isActiveFile);
 
 app.listen(config.port, () => {
   console.log(`视频补帧后端已启动：http://localhost:${config.port}`);
+  const backendLabel = config.pythonBackend === 'cuda' ? 'GPU (CUDA)' : 'CPU';
+  console.log(`[python] 自动选用 ${config.pythonBin}（${backendLabel}${config.pythonCudaDevices ? `，${config.pythonCudaDevices} 个 CUDA 设备` : ''}）`);
 });

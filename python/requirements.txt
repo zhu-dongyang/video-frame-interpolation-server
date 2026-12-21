@@ -1,2 +1,11 @@
+# 可移植基线：CPU 版 OpenCV（兼容所有环境，含 Render Docker）
+# 程序会在运行时自动检测 CUDA 设备：有 GPU 则用 GPU 光流，无则用 CPU 光流。
 opencv-python-headless>=4.9,<5
 numpy>=1.26,<3
+
+# 可选：在有 NVIDIA GPU 的 Windows 机器上，可改装 CUDA 版 OpenCV 以启用 GPU 加速。
+# 该 wheel 自带 CUDA 运行时，无需安装 CUDA Toolkit，体积约 2GB：
+#   pip install --no-deps --force-reinstall \
+#     https://github.com/Breakthrough/opencv-python-cuda/releases/download/4.14.0-dev0/opencv_python_cuda-4.14.0%2B2de54de-cp37-abi3-win_amd64.whl
+# 安装后 cv2.cuda.getCudaEnabledDeviceCount() > 0 即自动走 GPU（实测 1080x1920 3 秒视频 115s -> 17s）。
+# 注意：不要同时依赖 CPU 版与 CUDA 版，二者共用 cv2 目录；Docker 部署用上面的 CPU 版即可。

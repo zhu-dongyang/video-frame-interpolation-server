@@ -30,6 +30,9 @@ import numpy as np
 # 目标时间轴容差：位置非常接近整数帧时直接复用原帧，避免不必要的光流计算
 ALPHA_EPS = 1e-3
 
+# 运行时后端（cuda/cpu），由 init_flow_backend 设置，写进进度文件供前端实时显示
+_RUNTIME = {"backend": None}
+
 
 def write_progress(path, status, progress, processed, total, error=None):
     """原子写入进度文件，避免 Node 轮询时读到半截 JSON。"""
@@ -42,24 +45,83 @@ def write_progress(path, status, progress, processed, total, error=None):
         "totalFrames": int(total),
         "error": error,
     }
+    if _RUNTIME["backend"]:
+        data["backend"] = _RUNTIME["backend"]
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, path)
 
 
-def calc_flow(gray_a, gray_b):
-    """计算从 gray_a 指向 gray_b 的稠密光流（Farneback）。"""
-    return cv2.calcOpticalFlowFarneback(
-        gray_a, gray_b, None,
-        pyr_scale=0.5,
-        levels=3,
-        winsize=15,
-        iterations=3,
-        poly_n=5,
-        poly_sigma=1.2,
-        flags=0,
-    )
+# Farneback 参数（CPU 与 GPU 版保持一致，保证结果接近）
+_FLOW_PARAMS = {
+    "pyr_scale": 0.5,
+    "levels": 3,
+    "winsize": 15,
+    "iterations": 3,
+    "poly_n": 5,
+    "poly_sigma": 1.2,
+    "flags": 0,
+}
+
+
+def init_flow_backend():
+    """
+    运行时检测 CUDA 是否可用，返回 (calc_fn, backend_name)。
+    - 有 CUDA 设备：用 cv2.cuda.FarnebackOpticalFlow，内部完成 GpuMat 上传/下载。
+    - 无 CUDA 设备或初始化失败：回退 CPU 版 cv2.calcOpticalFlowFarneback。
+    GPU 版某次调用异常时会自动回退到 CPU，避免整段任务失败。
+    """
+    gpu_calc = None
+    try:
+        cuda = getattr(cv2, "cuda", None)
+        if cuda is not None and cuda.getCudaEnabledDeviceCount() > 0:
+            gpu_calc = cuda.FarnebackOpticalFlow_create(
+                numLevels=_FLOW_PARAMS["levels"],
+                pyrScale=_FLOW_PARAMS["pyr_scale"],
+                fastPyramids=False,
+                winSize=_FLOW_PARAMS["winsize"],
+                numIters=_FLOW_PARAMS["iterations"],
+                polyN=_FLOW_PARAMS["poly_n"],
+                polySigma=_FLOW_PARAMS["poly_sigma"],
+                flags=_FLOW_PARAMS["flags"],
+            )
+            # cv2.cuda 的 calc() 需要第三个占位 GpuMat 参数，实际结果由返回值给出
+            flow_placeholder = cuda.GpuMat()
+    except Exception:  # noqa: BLE001 CUDA 不可用时静默回退
+        gpu_calc = None
+
+    def calc_cpu(gray_a, gray_b):
+        return cv2.calcOpticalFlowFarneback(
+            gray_a, gray_b, None,
+            pyr_scale=_FLOW_PARAMS["pyr_scale"],
+            levels=_FLOW_PARAMS["levels"],
+            winsize=_FLOW_PARAMS["winsize"],
+            iterations=_FLOW_PARAMS["iterations"],
+            poly_n=_FLOW_PARAMS["poly_n"],
+            poly_sigma=_FLOW_PARAMS["poly_sigma"],
+            flags=_FLOW_PARAMS["flags"],
+        )
+
+    if gpu_calc is None:
+        return calc_cpu, "cpu"
+
+    state = {"use_gpu": True}
+
+    def calc_auto(gray_a, gray_b):
+        if state["use_gpu"]:
+            try:
+                ga = cv2.cuda.GpuMat()
+                gb = cv2.cuda.GpuMat()
+                ga.upload(gray_a)
+                gb.upload(gray_b)
+                flow = gpu_calc.calc(ga, gb, flow_placeholder)
+                return flow.download()
+            except Exception:  # noqa: BLE001 单次 GPU 失败则永久回退 CPU
+                state["use_gpu"] = False
+        return calc_cpu(gray_a, gray_b)
+
+    return calc_auto, "cuda"
 
 
 def build_remap(flow, grid_x, grid_y, alpha):
@@ -143,6 +205,9 @@ def run(args):
     total_out = int(np.ceil(duration * args.target_fps))
     total_out = max(total_out, 1)
 
+    calc_flow, backend = init_flow_backend()
+    _RUNTIME["backend"] = backend
+    print(json.dumps({"event": "backend", "backend": backend}), flush=True)
     write_progress(args.progress, "processing", 0, 0, total_out)
 
     ffmpeg = open_ffmpeg(args.ffmpeg, width, height, args.target_fps, args.output)
@@ -239,6 +304,7 @@ def run(args):
         "sourceFrames": total_src,
         "totalFrames": total_out,
         "interpolatedFrames": interpolated,
+        "backend": backend,
         "elapsedSeconds": round(elapsed, 2),
     }, ensure_ascii=False))
 

@@ -1,8 +1,12 @@
 'use strict';
 
 const path = require('path');
+const { resolvePythonBin } = require('./utils/pythonDetector');
 
 const root = path.resolve(__dirname, '..');
+
+// 启动时自动探测 Python：优先带 CUDA 的，否则退回 CPU 版
+const detectedPython = resolvePythonBin();
 
 function positiveNumber(value, fallback) {
   const n = Number(value);
@@ -17,7 +21,9 @@ module.exports = {
   maxLongEdge: positiveNumber(process.env.MAX_LONG_EDGE || process.env.MAX_WIDTH, 1920),
   maxShortEdge: positiveNumber(process.env.MAX_SHORT_EDGE || process.env.MAX_HEIGHT, 1080),
   fileTtlMs: positiveNumber(process.env.FILE_TTL_MINUTES, 30) * 60 * 1000,
-  pythonBin: process.env.PYTHON_BIN || 'python',
+  pythonBin: detectedPython.bin,
+  pythonBackend: detectedPython.reason, // 'cuda' | 'cpu' | 'fallback'
+  pythonCudaDevices: detectedPython.cuda,
   ffmpegBin: process.env.FFMPEG_BIN || 'ffmpeg',
   uploadsDir: path.join(root, 'server-data', 'uploads'),
   outputsDir: path.join(root, 'server-data', 'outputs'),
